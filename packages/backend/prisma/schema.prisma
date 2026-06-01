@@ -1,0 +1,404 @@
+// StreetRelay Database Schema
+// Using PostgreSQL with Prisma ORM
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// User Management
+// ============================================
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String
+  publicKey     String    @unique
+  firstName     String?
+  lastName      String?
+  phone         String?
+  avatarUrl     String?
+  isVerified    Boolean   @default(false)
+  role          UserRole  @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+  
+  // Relations
+  profile       UserProfile?
+  wallets       Wallet[]
+  sentVouchers  Voucher[]   @relation("VoucherSender")
+  receivedVouchers Voucher[] @relation("VoucherRecipient")
+  transactions  Transaction[]
+  sessions      Session[]
+  auditLogs     AuditLog[]
+  
+  @@index([email])
+  @@index([publicKey])
+  @@index([role])
+}
+
+enum UserRole {
+  USER
+  VENDOR
+  ADMIN
+}
+
+model UserProfile {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id])
+  businessName      String?
+  businessAddress   String?
+  businessCategory  String?
+  taxId             String?
+  bio               String?
+  website           String?
+  socialLinks       Json?
+  preferences       Json?    // UserPreferences
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@index([userId])
+}
+
+// ============================================
+// Authentication & Sessions
+// ============================================
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  token        String   @unique
+  refreshToken String?  @unique
+  userAgent    String?
+  ipAddress    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+}
+
+// ============================================
+// Wallet Management
+// ============================================
+
+model Wallet {
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id])
+  publicKey    String        @unique
+  network      StellarNetwork
+  balance      Decimal       @default(0) @db.Decimal(20, 7)
+  sequence     String        @default("0")
+  homeDomain   String?
+  thresholds   Json?         // WalletThresholds
+  flags        Json?         // WalletFlags
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  
+  // Relations
+  transactions Transaction[]
+  
+  @@index([userId])
+  @@index([publicKey])
+  @@index([network])
+}
+
+enum StellarNetwork {
+  MAINNET
+  TESTNET
+  FUTURENET
+}
+
+// ============================================
+// Voucher Management
+// ============================================
+
+model Voucher {
+  id               String        @id @default(uuid())
+  code             String        @unique
+  amount           Decimal       @db.Decimal(20, 7)
+  currency         String        @default("XLM")
+  senderPublicKey  String
+  senderId         String
+  sender           User          @relation("VoucherSender", fields: [senderId], references: [id])
+  recipientPublicKey String?
+  recipientId      String?
+  recipient        User?         @relation("VoucherRecipient", fields: [recipientId], references: [id])
+  signature        String
+  signatureVersion String        @default("v1")
+  nonce            String
+  expiresAt        DateTime
+  status           VoucherStatus @default(PENDING)
+  metadata         Json?         // VoucherMetadata
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  redeemedAt       DateTime?
+  redeemedBy       String?
+  redemptionTxHash String?
+  stellarTxHash    String?
+  
+  // Double-spend prevention
+  redemptionAttempts Int         @default(0)
+  lastRedemptionAttempt DateTime?
+  
+  @@index([code])
+  @@index([senderId])
+  @@index([recipientId])
+  @@index([status])
+  @@index([expiresAt])
+  @@index([nonce])
+  @@index([signature])
+}
+
+enum VoucherStatus {
+  PENDING
+  ACCEPTED
+  REDEEMED
+  EXPIRED
+  CANCELLED
+  FAILED
+}
+
+// ============================================
+// Transaction Management
+// ============================================
+
+model Transaction {
+  id             String            @id @default(uuid())
+  hash           String            @unique
+  type           TransactionType
+  amount         Decimal           @db.Decimal(20, 7)
+  currency       String            @default("XLM")
+  fromPublicKey  String
+  toPublicKey    String
+  status         TransactionStatus @default(PENDING)
+  memo           String?
+  stellarTxHash  String?
+  fee            Decimal           @default(0) @db.Decimal(20, 7)
+  createdAt      DateTime          @default(now())
+  confirmedAt    DateTime?
+  metadata       Json?             // TransactionMetadata
+  
+  userId         String
+  user           User              @relation(fields: [userId], references: [id])
+  walletId       String?
+  wallet         Wallet?           @relation(fields: [walletId], references: [id])
+  
+  @@index([hash])
+  @@index([userId])
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+  @@index([stellarTxHash])
+}
+
+enum TransactionType {
+  VOUCHER_CREATE
+  VOUCHER_REDEEM
+  DIRECT_PAYMENT
+  WITHDRAWAL
+  DEPOSIT
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  CONFIRMED
+  FAILED
+  REVERSED
+}
+
+// ============================================
+// Offline Sync Queue
+// ============================================
+
+model SyncQueue {
+  id           String         @id @default(uuid())
+  type         SyncOperationType
+  payload      Json
+  status       SyncStatus     @default(PENDING)
+  priority     Int            @default(0)
+  retryCount   Int            @default(0)
+  maxRetries   Int            @default(3)
+  error        String?
+  createdAt    DateTime       @default(now())
+  processedAt  DateTime?
+  
+  @@index([status])
+  @@index([priority])
+  @@index([createdAt])
+  @@index([retryCount])
+}
+
+enum SyncOperationType {
+  VOUCHER_CREATE
+  VOUCHER_REDEEM
+  VOUCHER_VERIFY
+  BALANCE_UPDATE
+}
+
+enum SyncStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  RETRYING
+}
+
+// ============================================
+// Job Queue (for background processing)
+// ============================================
+
+model Job {
+  id           String     @id @default(uuid())
+  type         JobType
+  data         Json
+  status       JobStatus  @default(PENDING)
+  priority     Int        @default(0)
+  attempts     Int        @default(0)
+  maxAttempts  Int        @default(3)
+  delay        Int        @default(0)
+  backoff      Json?      // BackoffStrategy
+  error        String?
+  result       Json?
+  scheduledAt  DateTime   @default(now())
+  startedAt    DateTime?
+  completedAt  DateTime?
+  failedAt     DateTime?
+  
+  @@index([status])
+  @@index([type])
+  @@index([priority])
+  @@index([scheduledAt])
+}
+
+enum JobType {
+  VOUCHER_REDEMPTION
+  STELLAR_TRANSACTION
+  NOTIFICATION
+  CLEANUP
+  SYNC
+}
+
+enum JobStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  FAILED
+  DELAYED
+  CANCELLED
+}
+
+// ============================================
+// Audit Logging
+// ============================================
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  resource   String?
+  resourceId String?
+  ipAddress  String?
+  userAgent  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@index([resource])
+}
+
+// ============================================
+// Analytics & Metrics
+// ============================================
+
+model VendorAnalytics {
+  id                     String   @id @default(uuid())
+  vendorId               String
+  totalVouchersReceived  Int      @default(0)
+  totalVouchersRedeemed  Int      @default(0)
+  totalAmountReceived    Decimal  @default(0) @db.Decimal(20, 7)
+  averageVoucherAmount   Decimal  @default(0) @db.Decimal(20, 7)
+  redemptionRate         Decimal  @default(0) @db.Decimal(5, 4)
+  period                 String   // day, week, month, year
+  periodStart            DateTime
+  periodEnd              DateTime
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  
+  @@unique([vendorId, period, periodStart])
+  @@index([vendorId])
+  @@index([periodStart])
+}
+
+// ============================================
+// Fraud Detection (TODO: Implement)
+// ============================================
+
+model FraudAlert {
+  id           String         @id @default(uuid())
+  type         String
+  severity     FraudSeverity  @default(MEDIUM)
+  voucherId    String?
+  userId       String?
+  description  String
+  metadata     Json?
+  status       FraudAlertStatus @default(OPEN)
+  createdAt    DateTime       @default(now())
+  resolvedAt   DateTime?
+  resolvedBy   String?
+  
+  @@index([status])
+  @@index([createdAt])
+  @@index([voucherId])
+  @@index([userId])
+}
+
+enum FraudSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum FraudAlertStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  FALSE_POSITIVE
+}
+
+// ============================================
+// Device Management (for offline sync)
+// ============================================
+
+model Device {
+  id           String    @id @default(uuid())
+  userId       String
+  deviceId     String
+  platform     String
+  os           String?
+  browser      String?
+  appVersion   String?
+  lastSeenAt   DateTime?
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  
+  @@unique([userId, deviceId])
+  @@index([userId])
+  @@index([deviceId])
+}

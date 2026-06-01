@@ -1,0 +1,27 @@
+version: '3.8'
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: streetrelay
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: streetrelay
+    volumes:
+      - ./infrastructure/postgres:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+  backend:
+    build: ./packages/backend
+    env_file: .env.backend.example
+    depends_on:
+      - postgres
+      - redis
+  frontend:
+    build: ./packages/frontend
+    env_file: .env.frontend.example
+    ports:
+      - "3000:3000"

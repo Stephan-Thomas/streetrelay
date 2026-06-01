@@ -1,0 +1,67 @@
+{
+  "name": "streetrelay",
+  "version": "0.1.0",
+  "description": "Offline-capable blockchain payment vouchers for street vendors using Stellar",
+  "private": true,
+  "license": "MIT",
+  "author": "StreetRelay Contributors",
+  "homepage": "https://github.com/streetrelay/streetrelay#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/streetrelay/streetrelay.git"
+  },
+  "bugs": {
+    "url": "https://github.com/streetrelay/streetrelay/issues"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "npm run dev --workspace=packages/backend",
+    "dev:frontend": "npm run dev --workspace=packages/frontend",
+    "test": "npm run test --workspaces",
+    "test:e2e": "npm run test:e2e --workspace=packages/backend",
+    "lint": "npm run lint --workspaces",
+    "format": "prettier --write \"packages/**/*.{ts,tsx,json}\"",
+    "docker:up": "docker-compose -f infrastructure/docker/docker-compose.yml up -d",
+    "docker:down": "docker-compose -f infrastructure/docker/docker-compose.yml down",
+    "docker:build": "docker-compose -f infrastructure/docker/docker-compose.yml build",
+    "db:migrate": "npm run db:migrate --workspace=packages/backend",
+    "db:seed": "npm run db:seed --workspace=packages/backend",
+    "db:studio": "npm run db:studio --workspace=packages/backend",
+    "prepare": "husky install"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "concurrently": "^8.2.2",
+    "husky": "^9.0.0",
+    "lint-staged": "^15.2.0",
+    "prettier": "^3.2.0",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md}": [
+      "prettier --write"
+    ]
+  },
+  "keywords": [
+    "blockchain",
+    "stellar",
+    "payments",
+    "offline",
+    "vouchers",
+    "street-vendors",
+    "qr-code",
+    "web3"
+  ]
+}
